@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      orders: o serviço de REFERÊNCIA. Implementa, juntos:
+        - Arquitetura Hexagonal (domain / application / infrastructure)
+        - CQRS (command side via event store; query side via projeção Redis)
+        - Event Sourcing (estado derivado dos eventos)
+        - Transactional Outbox (publicação confiável no Kafka)
+    -->
+    <parent>
+        <groupId>com.study.ecommerce</groupId>
+        <artifactId>ddd-event-driven-ecommerce</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>orders</artifactId>
+    <packaging>jar</packaging>
+
+    <dependencies>
+        <!-- Kernel e contratos do monorepo -->
+        <dependency>
+            <groupId>com.study.ecommerce</groupId>
+            <artifactId>building-blocks</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.study.ecommerce</groupId>
+            <artifactId>contracts</artifactId>
+        </dependency>
+
+        <!-- Adapter de entrada: REST -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Adapter de saída: Event Store em Postgres (JDBC puro, SQL visível) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Adapter de saída/entrada: Kafka (outbox relay + listeners) -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <!-- Adapter de saída: read model (projeção CQRS) em Redis -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- Swagger UI para explorar os endpoints -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- finalName=app → o Dockerfile copia sempre services/<mod>/target/app.jar -->
+        <finalName>app</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

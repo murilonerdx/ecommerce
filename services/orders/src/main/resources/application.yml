@@ -1,0 +1,53 @@
+# =============================================================================
+#  Configuração do serviço ORDERS
+# =============================================================================
+#  Valores entre ${...:default} permitem rodar tanto via docker-compose (que
+#  injeta as variáveis SPRING_*) quanto localmente (usando os defaults).
+# =============================================================================
+server:
+  port: 8080
+
+spring:
+  application:
+    name: orders
+
+  # ----- PostgreSQL: event store + outbox -----
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ecommerce}
+    username: ${SPRING_DATASOURCE_USERNAME:ecommerce}
+    password: ${SPRING_DATASOURCE_PASSWORD:ecommerce}
+
+  # ----- Redis: read model (projeção CQRS) -----
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+  # ----- Kafka: outbox relay (producer) + listeners (consumer) -----
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Começa do início do tópico em consumidores novos (didático: não perde eventos)
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        # O JsonDeserializer usa o cabeçalho de tipo (__TypeId__) para reconstruir o
+        # record correto. "*" confia em qualquer pacote — OK em laboratório, mas em
+        # produção restrinja a "com.study.ecommerce.contracts" (evita desserialização
+        # de classes maliciosas). Veja docs/06-kafka.
+        spring.json.trusted.packages: "*"
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # JsonSerializer adiciona o cabeçalho de tipo automaticamente nos eventos publicados
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+# Intervalo de polling do relay da outbox (ms)
+app:
+  outbox:
+    poll-ms: 500
+
+# Endereço do Swagger UI: http://localhost:8081/swagger-ui.html
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

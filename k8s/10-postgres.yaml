@@ -1,0 +1,73 @@
+# =============================================================================
+#  PostgreSQL — StatefulSet (workload COM estado).
+# =============================================================================
+#  Usamos StatefulSet (não Deployment) porque o Postgres tem IDENTIDADE e DADOS:
+#  o pod precisa de nome estável (postgres-0) e de um volume persistente próprio
+#  (volumeClaimTemplate). Ver docs/11 (Deployment vs StatefulSet).
+#
+#  O init.sql vem de um ConfigMap criado à parte:
+#    kubectl create configmap orders-initdb \
+#      --from-file=init.sql=infra/postgres/init.sql -n ecommerce
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: ecommerce
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: ecommerce
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: ecommerce
+            - name: POSTGRES_PASSWORD
+              value: ecommerce
+            - name: POSTGRES_DB
+              value: ecommerce
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "ecommerce", "-d", "ecommerce"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: initdb
+          configMap:
+            name: orders-initdb
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

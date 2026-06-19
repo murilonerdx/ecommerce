@@ -1,0 +1,8 @@
+# Namespace que isola todo o laboratório.
+# Um namespace é um "escopo" lógico: nomes de Service/DNS, quotas e RBAC vivem aqui.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ecommerce
+  labels:
+    app.kubernetes.io/part-of: ddd-ecommerce

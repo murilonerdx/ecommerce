@@ -1,0 +1,20 @@
+# ConfigMap com a configuração COMUM a todos os serviços.
+# Externalizar config (12-factor app) permite mudar endpoints sem rebuildar imagem.
+# Em produção, a senha NÃO ficaria aqui — viria de um Secret. Mantemos simples no lab.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/ecommerce"
+  SPRING_DATASOURCE_USERNAME: "ecommerce"
+  SPRING_DATASOURCE_PASSWORD: "ecommerce"
+  SPRING_DATA_REDIS_HOST: "redis"
+  SPRING_DATA_REDIS_PORT: "6379"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+  OTEL_TRACES_EXPORTER: "otlp"
+  OTEL_METRICS_EXPORTER: "none"
+  OTEL_LOGS_EXPORTER: "none"

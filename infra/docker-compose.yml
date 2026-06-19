@@ -1,0 +1,242 @@
+# =============================================================================
+#  docker-compose — toda a topologia distribuída em uma máquina
+# =============================================================================
+#  Sobe: Kafka (KRaft), PostgreSQL, Redis, OpenTelemetry Collector, Jaeger
+#  e os 5 microserviços Java.
+#
+#  Rede: todos compartilham a bridge default. Serviços se enxergam pelo NOME
+#  (DNS interno do compose): "kafka", "postgres", "redis", etc.
+# =============================================================================
+name: ddd-ecommerce
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # KAFKA em modo KRaft (sem Zookeeper).
+  # KRaft usa o algoritmo de consenso RAFT para o "controller quorum": a própria
+  # camada de metadados do Kafka virou um log replicado por Raft. Aqui rodamos um
+  # único nó que é SIMULTANEAMENTE broker e controller — em produção você teria
+  # 3+ controllers para tolerar falhas (quorum = maioria). Veja docs/08-raft.
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    ports:
+      - "9092:9092"        # listener para o HOST (ex.: kafka-console-consumer local)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # 3 listeners: PLAINTEXT p/ host, INTERNAL p/ containers, CONTROLLER p/ Raft
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Quorum de controllers Raft: "1@kafka:9093" = um voter. Para HA: "1@k1,2@k2,3@k3"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # Com 1 broker, fator de replicação dos tópicos internos só pode ser 1.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Limita o heap do broker para a stack caber em máquinas modestas.
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  # ---------------------------------------------------------------------------
+  # POSTGRESQL — durabilidade do write side.
+  # Guarda o EVENT STORE (orders), o OUTBOX transacional e o estado das SAGAS.
+  # Schema-per-context: cada bounded context vive em seu próprio schema.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ecommerce
+      POSTGRES_PASSWORD: ecommerce
+      POSTGRES_DB: ecommerce
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecommerce -d ecommerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # REDIS — armazena o READ MODEL (projeção CQRS) de baixa latência, chaves de
+  # IDEMPOTÊNCIA dos consumidores e LOCKS distribuídos. É AP no espectro do CAP.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # JAEGER — backend de tracing distribuído (UI em :16686).
+  # Recebe OTLP do collector e mostra o trace cruzando todos os serviços.
+  # ---------------------------------------------------------------------------
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: jaeger
+    ports:
+      - "16686:16686"      # UI
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  # ---------------------------------------------------------------------------
+  # OPENTELEMETRY COLLECTOR — ponto único de coleta de telemetria.
+  # Padrão de produção: apps NÃO falam direto com o backend; falam com o
+  # collector, que faz batch, retry, sampling e roteia para Jaeger/Prometheus/etc.
+  # ---------------------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    container_name: otel-collector
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./otel/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    depends_on:
+      - jaeger
+
+  # ===========================================================================
+  #  MICROSERVIÇOS (build a partir do Dockerfile na raiz, via build-arg MODULE)
+  # ===========================================================================
+
+  # ⭐ ORDERS — CQRS + Event Sourcing + Hexagonal. Porta host 8081.
+  orders:
+    build: &svc-build
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        MODULE: orders
+    container_name: orders
+    ports:
+      - "8081:8080"
+    environment: &svc-env
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ecommerce
+      SPRING_DATASOURCE_USERNAME: ecommerce
+      SPRING_DATASOURCE_PASSWORD: ecommerce
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # Limita o heap de cada JVM para a stack caber em máquinas modestas.
+      # Por padrão, DESLIGAMOS o agente OTel (é a parte mais pesada do startup,
+      # ~1min de CPU/JVM). Para LIGAR o tracing no Jaeger, rode com:
+      #   APP_JAVA_TOOL_OPTIONS="-javaagent:/app/otel-agent.jar -Xmx320m" docker compose ... up -d
+      JAVA_TOOL_OPTIONS: ${APP_JAVA_TOOL_OPTIONS:--Xms64m -Xmx256m -XX:+UseSerialGC}
+      # OpenTelemetry: o agente lê estas variáveis e exporta os traces ao collector
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_SERVICE_NAME: orders
+    depends_on:
+      kafka: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  # ORDER-SAGA — orquestrador + compensação. Porta host 8082.
+  order-saga:
+    build:
+      <<: *svc-build
+      args:
+        MODULE: order-saga
+    container_name: order-saga
+    ports:
+      - "8082:8080"
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: order-saga
+    depends_on:
+      kafka: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  # PAYMENTS — participante. Porta host 8083.
+  payments:
+    build:
+      <<: *svc-build
+      args:
+        MODULE: payments
+    container_name: payments
+    ports:
+      - "8083:8080"
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: payments
+    depends_on:
+      kafka: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  # INVENTORY — participante. Porta host 8084.
+  inventory:
+    build:
+      <<: *svc-build
+      args:
+        MODULE: inventory
+    container_name: inventory
+    ports:
+      - "8084:8080"
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: inventory
+    depends_on:
+      kafka: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  # SHIPPING — participante. Porta host 8085.
+  shipping:
+    build:
+      <<: *svc-build
+      args:
+        MODULE: shipping
+    container_name: shipping
+    ports:
+      - "8085:8080"
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: shipping
+    depends_on:
+      kafka: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  # ---------------------------------------------------------------------------
+  # FRONTEND — SPA estática (HTML/JS) servida por nginx, com PROXY REVERSO para o
+  # backend. É levíssimo (não é JVM). Mesma origem → sem CORS.
+  # UI em: http://localhost:8080
+  # ---------------------------------------------------------------------------
+  frontend:
+    image: nginx:1.27-alpine
+    container_name: frontend
+    ports:
+      - "8080:80"
+    volumes:
+      - ../frontend/html:/usr/share/nginx/html:ro
+      - ../frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - orders
+      - order-saga
+      - inventory
+
+volumes:
+  pgdata:

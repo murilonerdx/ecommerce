@@ -1,0 +1,57 @@
+# order-saga — orquestrador (stateless; estado da saga vive no Postgres).
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-saga
+  namespace: ecommerce
+spec:
+  selector:
+    app: order-saga
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-saga
+  namespace: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-saga
+  template:
+    metadata:
+      labels:
+        app: order-saga
+    spec:
+      containers:
+        - name: order-saga
+          image: ecommerce/order-saga:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ecommerce-config
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: order-saga
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "448Mi"
+            limits:
+              cpu: "800m"
+              memory: "640Mi"
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 15

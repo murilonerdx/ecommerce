@@ -1,0 +1,42 @@
+# =============================================================================
+#  OpenTelemetry Collector — pipeline de traces
+# =============================================================================
+#  Padrão "agent → collector → backend":
+#    apps (com o OTel Java agent)  --OTLP/gRPC-->  collector  --OTLP-->  Jaeger
+#
+#  Por que um collector no meio (e não app→Jaeger direto)?
+#    - Desacopla a app do backend: troque Jaeger por Tempo/Datadog mudando só aqui.
+#    - Faz batch, retry e sampling fora do processo da aplicação.
+#    - Ponto único para enriquecer/filtrar telemetria (PII, atributos, etc.).
+# =============================================================================
+
+receivers:
+  # Recebe os spans exportados pelos serviços via OTLP.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Agrupa spans em lotes antes de exportar — menos chamadas de rede.
+  batch:
+    timeout: 1s
+
+exporters:
+  # Encaminha os traces para o Jaeger (que também fala OTLP nativamente).
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true        # rede interna do compose, sem TLS por simplicidade
+  # Útil para depurar: imprime no stdout do collector um resumo dos traces.
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/jaeger, debug]

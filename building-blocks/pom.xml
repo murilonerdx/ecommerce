@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      building-blocks: o "Shared Kernel" do DDD.
+      É Java PURO, sem Spring, sem Jackson, sem Kafka. Contém apenas as ABSTRAÇÕES
+      que definem COMO modelamos (AggregateRoot, DomainEvent) e COMO persistimos
+      por eventos (EventStore, EventSourcedRepository). Mantê-lo puro garante que o
+      DOMÍNIO nunca dependa de framework — princípio central da Arq. Hexagonal.
+    -->
+    <parent>
+        <groupId>com.study.ecommerce</groupId>
+        <artifactId>ddd-event-driven-ecommerce</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>building-blocks</artifactId>
+    <packaging>jar</packaging>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

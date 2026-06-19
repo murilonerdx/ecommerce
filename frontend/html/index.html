@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>DDD E-commerce — Painel da Saga</title>
+    <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <h1>🛒 DDD Event-Driven E-commerce</h1>
+        <p class="subtitle">Crie um pedido e acompanhe a <strong>saga</strong> coordenar estoque → pagamento → envio, ao vivo.</p>
+    </div>
+    <div class="legend">
+        <span class="dot ok"></span> concluído
+        <span class="dot now"></span> em andamento
+        <span class="dot fail"></span> compensado/cancelado
+    </div>
+</header>
+
+<main class="grid">
+    <!-- ESQUERDA: montar o pedido -->
+    <section class="card">
+        <h2>1 · Montar pedido <span class="tag write">write side</span></h2>
+
+        <label class="field">
+            <span>Cliente (customerId)</span>
+            <input id="customerId" type="text" value="cust-42"/>
+        </label>
+
+        <div class="presets">
+            <button class="ghost" data-preset="happy">😊 Cliente normal</button>
+            <button class="ghost" data-preset="decline">💳 Forçar recusa de pagamento</button>
+            <button class="ghost" data-preset="nostock">📦 Forçar falta de estoque</button>
+        </div>
+
+        <div id="items" class="items"></div>
+
+        <div class="total-row">
+            <span>Total</span>
+            <strong id="total">R$ 0,00</strong>
+        </div>
+
+        <button id="checkout" class="primary">Fazer checkout ▶</button>
+        <p id="hint" class="hint">
+            Dica: cliente começando com <code>decline</code> faz o pagamento ser recusado
+            (compensação). Pedir 11+ de <code>Livro</code> (só há 10) recusa o estoque.
+        </p>
+    </section>
+
+    <!-- DIREITA: acompanhamento -->
+    <section class="stack">
+        <div class="card">
+            <h2>2 · Saga <span class="tag saga">orquestração + compensação</span></h2>
+            <div id="orderIdLine" class="order-id">Nenhum pedido ainda.</div>
+            <ol id="timeline" class="timeline"></ol>
+            <div id="sagaState" class="saga-state"></div>
+        </div>
+
+        <div class="card">
+            <h2>3 · Pedido <span class="tag read">read model · CQRS</span></h2>
+            <div id="orderView" class="kv muted">—</div>
+        </div>
+
+        <div class="card">
+            <h2>4 · Histórico de eventos <span class="tag es">event sourcing</span></h2>
+            <ul id="history" class="history muted"><li>—</li></ul>
+        </div>
+
+        <div class="card">
+            <h2>5 · Estoque <span class="tag inv">inventory</span></h2>
+            <div id="stock" class="stock"></div>
+        </div>
+    </section>
+</main>
+
+<footer class="foot">
+    Backend: orders · order-saga · payments · inventory · shipping — via Kafka, Postgres (event store) e Redis (read model).
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
